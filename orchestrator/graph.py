@@ -1,24 +1,24 @@
-from typing import TypedDict
+from typing import Annotated, TypedDict
 
+from langchain_core.messages import BaseMessage
 from langgraph.graph import END, START, StateGraph
+from langgraph.graph.message import add_messages
 
 from shared.llm import get_llm
 
 
 class State(TypedDict):
-    request: str
-    answer: str
+    messages: Annotated[list[BaseMessage], add_messages]
 
 
 def respond(state: State) -> dict:
-    llm = get_llm()
-    reply = llm.invoke(state["request"])
-    return {"answer": reply.content}
+    reply = get_llm().invoke(state["messages"])
+    return {"messages": [reply]}
 
 
-builder = StateGraph(State)
-builder.add_node("respond", respond)
-builder.add_edge(START, "respond")
-builder.add_edge("respond", END)
-
-graph = builder.compile()
+def build_graph(checkpointer=None):
+    builder = StateGraph(State)
+    builder.add_node("respond", respond)
+    builder.add_edge(START, "respond")
+    builder.add_edge("respond", END)
+    return builder.compile(checkpointer=checkpointer)
