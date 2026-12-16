@@ -1,8 +1,10 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import jwt
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from langgraph.checkpoint.postgres import PostgresSaver
 from psycopg.errors import UniqueViolation
@@ -83,6 +85,9 @@ def current_user(cred: HTTPAuthorizationCredentials = Depends(bearer)) -> dict:
 @app.get("/health")
 def health():
     return {"status": "ok"}
+@app.get("/", include_in_schema=False)
+def index():
+    return FileResponse(Path(__file__).parent / "static" / "index.html")
 
 
 @app.post("/register", response_model=TokenOut, status_code=201)
