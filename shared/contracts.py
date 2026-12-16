@@ -1,5 +1,5 @@
 from enum import Enum
-from typing import Optional
+
 from pydantic import BaseModel, Field
 
 
@@ -16,8 +16,8 @@ class TaskRequest(BaseModel):
     title: str
     objective: str
     acceptance_criteria: list[str] = Field(default_factory=list)
-    branch: Optional[str] = None
-    previous_feedback: Optional[str] = None
+    branch: str | None = None
+    previous_feedback: str | None = None
 
 
 class FileChange(BaseModel):
@@ -54,6 +54,6 @@ class DeploymentReport(BaseModel):
     status: Status
     environment: str  # "staging" ou "production"
     smoke_tests_passed: bool = False
-    url: Optional[str] = None
+    url: str | None = None
     requires_approval: bool = False
     summary: str = ""
