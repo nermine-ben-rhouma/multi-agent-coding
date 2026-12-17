@@ -74,7 +74,7 @@ class ChatOut(BaseModel):
     answer: str
 
 
-def current_user(cred: HTTPAuthorizationCredentials = Depends(bearer)) -> dict:
+def current_user(cred: HTTPAuthorizationCredentials = Depends(bearer)) -> dict:# noqa: B008
     try:
         claims = decode_token(cred.credentials)
     except jwt.PyJWTError:
@@ -117,7 +117,7 @@ def login(payload: Credentials):
 
 
 @app.post("/chat", response_model=ChatOut)
-def chat(payload: ChatIn, user: dict = Depends(current_user)):
+def chat(payload: ChatIn, user: dict = Depends(current_user)): # noqa: B008
     # Le préfixe vient du jeton, jamais du client : isolation entre utilisateurs
     internal_thread = f"user-{user['id']}:{payload.thread_id}"
     config = {"configurable": {"thread_id": internal_thread}}
