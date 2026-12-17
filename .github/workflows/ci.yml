@@ -19,8 +19,8 @@ jobs:
         run: pip install -r demo_repo/requirements.txt ruff
 
       - name: Lint
-        run: ruff check demo_repo shared
-
+        run: ruff check demo_repo shared orchestrator
+      
       - name: Test demo repo
         run: |
           cd demo_repo
