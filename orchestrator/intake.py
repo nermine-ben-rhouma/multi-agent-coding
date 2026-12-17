@@ -65,9 +65,11 @@ def analyze_issue(issue: dict, repo: str) -> IntakeResult:
         [
             ("system", SYSTEM_PROMPT),
             (
-                "user",
-                f"<issue_title>\n{title}\n</issue_title>\n"
-                f"<issue_body>\n{body}\n</issue_body>",
+               "user",
+                (
+                    f"<issue_title>\n{title}\n</issue_title>\n"
+                    f"<issue_body>\n{body}\n</issue_body>"
+                ),
             ),
         ]
     )
