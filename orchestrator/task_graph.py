@@ -1,7 +1,10 @@
+import asyncio
 from typing import TypedDict
 
+import httpx
 from langgraph.graph import END, START, StateGraph
 
+from orchestrator.a2a_client import send_task_to_dev
 from orchestrator.intake import analyze_issue
 from shared.contracts import Status, TaskRequest
 from shared.llm import get_llm
@@ -12,7 +15,8 @@ class TaskState(TypedDict, total=False):
     repo: str
     intake: dict
     plan: str
-    outcome: str  # "plan_ready" ou "needs_human"
+    dev_result: dict
+    outcome: str  # "dev_done", "dev_unavailable" ou "needs_human"
 
 
 def intake_node(state: TaskState) -> dict:
@@ -36,7 +40,23 @@ def plan_node(state: TaskState) -> dict:
         f"<criteria>{criteria}</criteria>"
     )
     reply = get_llm().invoke(prompt)
-    return {"plan": reply.content, "outcome": "plan_ready"}
+    return {"plan": reply.content}
+
+
+def dev_node(state: TaskState) -> dict:
+    task = TaskRequest(**state["intake"]["task"])
+    try:
+        # Le graphe est exécuté en mode synchrone : on lance l'appel A2A asynchrone ici
+        result = asyncio.run(send_task_to_dev(task))
+    except (httpx.HTTPError, RuntimeError, ValueError) as exc:
+        return {
+            "outcome": "dev_unavailable",
+            "dev_result": {
+                "status": Status.FAILED.value,
+                "summary": f"Agent Dev injoignable ({type(exc).__name__}).",
+            },
+        }
+    return {"outcome": "dev_done", "dev_result": result.model_dump(mode="json")}
 
 
 def needs_human_node(state: TaskState) -> dict:
@@ -47,12 +67,14 @@ def build_task_graph(checkpointer=None):
     builder = StateGraph(TaskState)
     builder.add_node("intake", intake_node)
     builder.add_node("plan", plan_node)
+    builder.add_node("dev", dev_node)
     builder.add_node("needs_human", needs_human_node)
 
     builder.add_edge(START, "intake")
     builder.add_conditional_edges(
         "intake", route_after_intake, {"plan": "plan", "needs_human": "needs_human"}
     )
-    builder.add_edge("plan", END)
+    builder.add_edge("plan", "dev")
+    builder.add_edge("dev", END)
     builder.add_edge("needs_human", END)
     return builder.compile(checkpointer=checkpointer)
