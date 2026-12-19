@@ -1,4 +1,7 @@
 import os
+import re
+import subprocess
+import uuid
 from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
@@ -9,6 +12,12 @@ MAX_WRITE = 200_000
 MAX_LISTED = 200
 FORBIDDEN_PARTS = {".git", ".github"}
 SKIPPED_PARTS = {"__pycache__", ".venv", "node_modules"}
+
+BRANCH_RE = re.compile(r"^agent/[0-9]{1,6}-[a-z0-9]+(-[a-z0-9]+){0,5}$")
+GIT_IDENTITY = ["-c", "user.name=agent-dev", "-c", "user.email=agent-dev@localhost"]
+TEST_DIR = "demo_repo"
+SANDBOX_IMAGE = "agent-sandbox"
+TEST_TIMEOUT = 120
 
 mcp = FastMCP("workspace-tools")
 
@@ -24,6 +33,26 @@ def _safe(path: str) -> Path:
     if target.name.startswith(".env"):
         raise ValueError("Chemin interdit")
     return target
+
+
+def _git(*args: str, timeout: int = 30) -> str:
+    result = subprocess.run(
+        ["git", *GIT_IDENTITY, *args],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+    )
+    output = (result.stdout + result.stderr).strip()
+    if result.returncode != 0:
+        raise ValueError(f"git a échoué : {output[:500]}")
+    return output
+
+
+def _current_branch() -> str:
+    return _git("rev-parse", "--abbrev-ref", "HEAD")
 
 
 @mcp.tool()
@@ -67,6 +96,74 @@ def write_file(path: str, content: str) -> str:
     with open(target, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(content)
     return f"Fichier écrit : {target.relative_to(ROOT).as_posix()}"
+
+
+@mcp.tool()
+def create_branch(name: str) -> str:
+    """Crée une branche de travail. Format obligatoire : agent/<numéro>-<slug>."""
+    if not BRANCH_RE.match(name):
+        raise ValueError("Nom invalide : format attendu agent/<numéro>-<slug>")
+    _git("checkout", "-b", name)
+    return f"Branche créée : {name}"
+
+
+@mcp.tool()
+def git_status() -> str:
+    """Affiche la branche courante et les fichiers modifiés."""
+    changes = _git("status", "--short") or "(aucun changement)"
+    return f"branche : {_current_branch()}\n{changes}"
+
+
+@mcp.tool()
+def git_diff() -> str:
+    """Affiche toutes les modifications en cours (nouveaux fichiers inclus)."""
+    _git("add", "-A")
+    diff = _git("diff", "--cached")
+    return diff[:MAX_READ] if diff else "(aucun changement)"
+
+
+@mcp.tool()
+def git_commit(message: str) -> str:
+    """Enregistre les modifications. Refusé en dehors d'une branche agent/..."""
+    branch = _current_branch()
+    if not branch.startswith("agent/"):
+        raise ValueError("Commit refusé : uniquement sur une branche agent/...")
+    message = message.strip()
+    if not message or len(message) > 200:
+        raise ValueError("Message de commit invalide")
+    _git("add", "-A")
+    _git("commit", "--no-verify", "-m", message)
+    return f"Commit créé sur {branch}"
+
+
+@mcp.tool()
+def run_tests() -> str:
+    """Lance pytest dans le conteneur sandbox (sans réseau, ressources limitées)."""
+    test_dir = _safe(TEST_DIR)
+    name = f"sandbox-{uuid.uuid4().hex[:8]}"
+    cmd = [
+        "docker", "run", "--rm", "--name", name,
+        "--network", "none",
+        "--memory", "512m", "--cpus", "1", "--pids-limit", "100",
+        "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+        "--mount", f"type=bind,source={test_dir},target=/workspace,readonly",
+        SANDBOX_IMAGE,
+        "python", "-m", "pytest", "-q", "-p", "no:cacheprovider",
+    ]
+    try:
+        result = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=TEST_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired:
+        subprocess.run(["docker", "kill", name], capture_output=True)
+        return f"exit_code=-1\nTimeout après {TEST_TIMEOUT} secondes"
+    output = (result.stdout + result.stderr)[-8000:]
+    return f"exit_code={result.returncode}\n{output}"
 
 
 if __name__ == "__main__":
