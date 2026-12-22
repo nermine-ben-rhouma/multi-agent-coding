@@ -11,6 +11,7 @@ def get_llm(temperature: float = 0):
 
     if provider == "groq":
         from langchain_groq import ChatGroq
-        return ChatGroq(model=model, temperature=temperature)
+
+        return ChatGroq(model=model, temperature=temperature, timeout=60, max_retries=1)
 
     raise ValueError(f"Fournisseur inconnu : {provider}")
