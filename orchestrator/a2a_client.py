@@ -12,7 +12,7 @@ DEV_AGENT_URL = "http://127.0.0.1:9001"
 async def send_task_to_dev(
     task: TaskRequest, base_url: str = DEV_AGENT_URL
 ) -> CodeChangeResult:
-    async with httpx.AsyncClient(timeout=120) as http:
+    async with httpx.AsyncClient(timeout=600) as http:
         card = await A2ACardResolver(httpx_client=http, base_url=base_url).get_agent_card()
         client = A2AClient(httpx_client=http, agent_card=card)
         request = SendMessageRequest(
