@@ -16,6 +16,8 @@ from shared.llm import get_llm
 
 MAX_STEPS = 12
 MAX_TOOL_OUTPUT = 6000
+MODEL_ATTEMPTS = 6
+MAX_RATE_LIMIT_WAIT = 90.0
 
 RETRY_HINT = (
     "Ton dernier appel d'outil était mal formé. Réessaie en appelant l'outil avec des "
@@ -115,6 +117,25 @@ def parse_passed(output: str) -> int:
     return int(match.group(1)) if match else 0
 
 
+def is_rate_limit(exc: Exception) -> bool:
+    return type(exc).__name__ == "RateLimitError" or "429" in str(exc)
+
+
+def rate_limit_wait(message: str) -> float:
+    """Lit le délai demandé par le fournisseur ("try again in 12.3s" ou "1m3.2s")."""
+    seconds = 30.0
+    match = re.search(
+        r"try again in (?:(\d+)m)?(?:(\d+(?:\.\d+)?)(ms|s))?", message
+    )
+    if match and (match.group(1) or match.group(2)):
+        minutes = int(match.group(1) or 0)
+        value = float(match.group(2) or 0)
+        if match.group(3) == "ms":
+            value /= 1000
+        seconds = minutes * 60 + value + 1
+    return min(seconds, MAX_RATE_LIMIT_WAIT)
+
+
 def build_prompt(task: TaskRequest, branch: str) -> str:
     criteria = "\n".join(f"- {criterion}" for criterion in task.acceptance_criteria)
 
@@ -184,7 +205,7 @@ async def run_dev_agent(
     for step in range(1, max_steps + 1):
         ai = None
 
-        for _attempt in range(3):
+        for _attempt in range(MODEL_ATTEMPTS):
             print(f"[étape {step}] appel du modèle ({len(messages)} messages)...")
 
             try:
@@ -199,21 +220,30 @@ async def run_dev_agent(
                 )
 
             except Exception as exc:  # noqa: BLE001
-                if "tool_use_failed" not in str(exc):
+                text = str(exc)
+
+                if "tool_use_failed" in text:
+                    print("   appel d'outil mal formé, nouvel essai...")
+                    messages.append(HumanMessage(content=RETRY_HINT))
+
+                elif is_rate_limit(exc):
+                    wait = rate_limit_wait(text)
+                    print(f"   limite de débit du modèle, pause de {wait:.0f} s...")
+                    await asyncio.sleep(wait)
+
+                else:
                     return _result(
                         Status.FAILED,
                         branch,
-                        f"Erreur du modèle ({type(exc).__name__}) : {str(exc)[:200]}",
+                        f"Erreur du modèle ({type(exc).__name__}) : {text[:200]}",
                     )
-
-                print("   appel d'outil mal formé, nouvel essai...")
-                messages.append(HumanMessage(content=RETRY_HINT))
 
         if ai is None:
             return _result(
                 Status.FAILED,
                 branch,
-                "Le modèle produit des appels d'outil invalides (3 essais).",
+                f"Le modèle n'a pas pu répondre après {MODEL_ATTEMPTS} essais "
+                "(appels invalides ou limite de débit).",
             )
 
         messages.append(ai)

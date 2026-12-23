@@ -16,7 +16,7 @@ class TaskState(TypedDict, total=False):
     intake: dict
     plan: str
     dev_result: dict
-    outcome: str  # "dev_done", "dev_unavailable" ou "needs_human"
+    outcome: str  # "dev_done", "dev_failed", "dev_unavailable" ou "needs_human"
 
 
 def intake_node(state: TaskState) -> dict:
@@ -53,10 +53,12 @@ def dev_node(state: TaskState) -> dict:
             "outcome": "dev_unavailable",
             "dev_result": {
                 "status": Status.FAILED.value,
+                "branch": "",
                 "summary": f"Agent Dev injoignable ({type(exc).__name__}).",
             },
         }
-    return {"outcome": "dev_done", "dev_result": result.model_dump(mode="json")}
+    outcome = "dev_done" if result.status == Status.SUCCESS else "dev_failed"
+    return {"outcome": outcome, "dev_result": result.model_dump(mode="json")}
 
 
 def needs_human_node(state: TaskState) -> dict:
