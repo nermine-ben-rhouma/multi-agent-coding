@@ -37,8 +37,8 @@ def _safe(path: str) -> Path:
 
 def _git(*args: str, timeout: int = 30) -> str:
     result = subprocess.run(
-
-         ["git", *GIT_IDENTITY, *args],
+        ["git", *GIT_IDENTITY, *args],
+        check=False,
         cwd=ROOT,
         stdin=subprocess.DEVNULL,
         capture_output=True,
@@ -139,7 +139,6 @@ def git_commit(message: str) -> str:
 
 
 @mcp.tool()
-@mcp.tool()
 def run_tests() -> str:
     """Lance pytest dans le conteneur sandbox (sans réseau, ressources limitées)."""
     test_dir = _safe(TEST_DIR)
@@ -156,6 +155,7 @@ def run_tests() -> str:
     try:
         result = subprocess.run(
             cmd,
+            check=False,
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
@@ -165,11 +165,15 @@ def run_tests() -> str:
         )
     except subprocess.TimeoutExpired:
         subprocess.run(
-            ["docker", "kill", name], capture_output=True, stdin=subprocess.DEVNULL
+            ["docker", "kill", name],
+            check=False,
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
         )
         return f"exit_code=-1\nTimeout après {TEST_TIMEOUT} secondes"
     output = (result.stdout + result.stderr)[-8000:]
     return f"exit_code={result.returncode}\n{output}"
+
 
 if __name__ == "__main__":
     mcp.run(transport="stdio")
