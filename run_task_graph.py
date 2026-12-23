@@ -33,10 +33,14 @@ with PostgresSaver.from_conn_string(get_db_uri()) as checkpointer:
     for issue in SAMPLES:
         config = {"configurable": {"thread_id": f"issue-{issue['number']}"}}
         result = graph.invoke({"issue": issue, "repo": REPO}, config)
+        print(f"--- issue {issue['number']} : {issue['title']} ---")
         print("résultat :", result["outcome"])
-        if result["outcome"] in ("dev_done", "dev_unavailable"):
+        if result["outcome"] in ("dev_done", "dev_failed", "dev_unavailable"):
             print(result["plan"])
-            print("agent Dev :", result["dev_result"]["summary"])
+            dev = result["dev_result"]
+            print("agent Dev :", dev["summary"])
+            if dev.get("branch"):
+                print("branche :", dev["branch"])
         else:
             intake = result["intake"]
             print(intake["question"] or intake["reason"])
