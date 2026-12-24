@@ -31,16 +31,21 @@ with PostgresSaver.from_conn_string(get_db_uri()) as checkpointer:
     graph = build_task_graph(checkpointer)
 
     for issue in SAMPLES:
-        config = {"configurable": {"thread_id": f"issue-{issue['number']}"}}
+        config = {"configurable": {"thread_id": f"loop-{issue['number']}"}}
         result = graph.invoke({"issue": issue, "repo": REPO}, config)
         print(f"--- issue {issue['number']} : {issue['title']} ---")
         print("résultat :", result["outcome"])
-        if result["outcome"] in ("dev_done", "dev_failed", "dev_unavailable"):
-            print(result["plan"])
+        if "dev_result" in result:
             dev = result["dev_result"]
+            print(f"essais de l'agent Dev : {result.get('attempt', 0)}")
             print("agent Dev :", dev["summary"])
             if dev.get("branch"):
                 print("branche :", dev["branch"])
-        else:
+        if "test_report" in result:
+            report = result["test_report"]
+            print("agent Test :", report["summary"])
+            for failure in report["failures"]:
+                print(f"   - {failure['test_name']} : {failure['message']}")
+        if result["outcome"] == "needs_human":
             intake = result["intake"]
-            print(intake["question"] or intake["reason"])
+            print(result.get("reason") or intake["question"] or intake["reason"])

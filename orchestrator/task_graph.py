@@ -4,10 +4,13 @@ from typing import TypedDict
 import httpx
 from langgraph.graph import END, START, StateGraph
 
-from orchestrator.a2a_client import send_task_to_dev
+from orchestrator.a2a_client import send_task_to_dev, send_verify_to_test
 from orchestrator.intake import analyze_issue
-from shared.contracts import Status, TaskRequest
+from shared.contracts import Status, TaskRequest, TestRunReport, VerifyRequest
 from shared.llm import get_llm
+
+MAX_ATTEMPTS = 3
+A2A_ERRORS = (httpx.HTTPError, RuntimeError, ValueError)
 
 
 class TaskState(TypedDict, total=False):
@@ -15,8 +18,13 @@ class TaskState(TypedDict, total=False):
     repo: str
     intake: dict
     plan: str
+    attempt: int
     dev_result: dict
-    outcome: str  # "dev_done", "dev_failed", "dev_unavailable" ou "needs_human"
+    test_report: dict
+    feedback: str
+    reason: str
+    # "verified", "needs_human", "dev_failed", "dev_unavailable", "test_unavailable"
+    outcome: str
 
 
 def intake_node(state: TaskState) -> dict:
@@ -40,17 +48,27 @@ def plan_node(state: TaskState) -> dict:
         f"<criteria>{criteria}</criteria>"
     )
     reply = get_llm().invoke(prompt)
-    return {"plan": reply.content}
+    return {"plan": reply.content, "attempt": 0}
 
 
 def dev_node(state: TaskState) -> dict:
     task = TaskRequest(**state["intake"]["task"])
+    attempt = state.get("attempt", 0)
+    if attempt > 0:
+        # Reprise : même branche, avec le rapport de l'agent Test
+        task = task.model_copy(
+            update={
+                "branch": state["dev_result"]["branch"],
+                "previous_feedback": state["feedback"],
+            }
+        )
     try:
         # Le graphe est exécuté en mode synchrone : on lance l'appel A2A asynchrone ici
         result = asyncio.run(send_task_to_dev(task))
-    except (httpx.HTTPError, RuntimeError, ValueError) as exc:
+    except A2A_ERRORS as exc:
         return {
             "outcome": "dev_unavailable",
+            "attempt": attempt + 1,
             "dev_result": {
                 "status": Status.FAILED.value,
                 "branch": "",
@@ -58,7 +76,54 @@ def dev_node(state: TaskState) -> dict:
             },
         }
     outcome = "dev_done" if result.status == Status.SUCCESS else "dev_failed"
-    return {"outcome": outcome, "dev_result": result.model_dump(mode="json")}
+    return {
+        "outcome": outcome,
+        "attempt": attempt + 1,
+        "dev_result": result.model_dump(mode="json"),
+    }
+
+
+def route_after_dev(state: TaskState) -> str:
+    return "test" if state["outcome"] == "dev_done" else "end"
+
+
+def build_feedback(report: TestRunReport) -> str:
+    lines = [report.summary]
+    for failure in report.failures[:10]:
+        lines.append(f"- {failure.test_name}: {failure.message}")
+    return "\n".join(lines)[:2000]
+
+
+def test_node(state: TaskState) -> dict:
+    request = VerifyRequest(
+        issue_number=state["issue"]["number"],
+        branch=state["dev_result"]["branch"],
+    )
+    try:
+        report = asyncio.run(send_verify_to_test(request))
+    except A2A_ERRORS:
+        return {"outcome": "test_unavailable"}
+    update = {"test_report": report.model_dump(mode="json")}
+    if report.status == Status.SUCCESS:
+        update["outcome"] = "verified"
+    else:
+        update["outcome"] = "tests_failed"
+        update["feedback"] = build_feedback(report)
+    return update
+
+
+def route_after_test(state: TaskState) -> str:
+    if state["outcome"] == "tests_failed":
+        return "dev" if state["attempt"] < MAX_ATTEMPTS else "escalate"
+    return "end"
+
+
+def escalate_node(state: TaskState) -> dict:
+    return {
+        "outcome": "needs_human",
+        "reason": f"Les contrôles échouent encore après {state['attempt']} essai(s) : "
+        "validation humaine requise.",
+    }
 
 
 def needs_human_node(state: TaskState) -> dict:
@@ -70,6 +135,8 @@ def build_task_graph(checkpointer=None):
     builder.add_node("intake", intake_node)
     builder.add_node("plan", plan_node)
     builder.add_node("dev", dev_node)
+    builder.add_node("test", test_node)
+    builder.add_node("escalate", escalate_node)
     builder.add_node("needs_human", needs_human_node)
 
     builder.add_edge(START, "intake")
@@ -77,6 +144,10 @@ def build_task_graph(checkpointer=None):
         "intake", route_after_intake, {"plan": "plan", "needs_human": "needs_human"}
     )
     builder.add_edge("plan", "dev")
-    builder.add_edge("dev", END)
+    builder.add_conditional_edges("dev", route_after_dev, {"test": "test", "end": END})
+    builder.add_conditional_edges(
+        "test", route_after_test, {"dev": "dev", "escalate": "escalate", "end": END}
+    )
+    builder.add_edge("escalate", END)
     builder.add_edge("needs_human", END)
     return builder.compile(checkpointer=checkpointer)

@@ -27,9 +27,12 @@ class DevAgentExecutor(AgentExecutor):
                 summary=f"Requête invalide : {len(exc.errors())} erreur(s) de format.",
             )
         else:
+            # Reprise après un échec de test : on garde la branche existante
+            continuing = bool(task.branch and task.previous_feedback)
             async with _WORKSPACE_LOCK:
                 try:
-                    await asyncio.to_thread(fresh_workspace)
+                    if not continuing:
+                        await asyncio.to_thread(fresh_workspace)
                     result = await run_dev_agent(task)
                 except Exception as exc:  # noqa: BLE001
                     result = CodeChangeResult(
