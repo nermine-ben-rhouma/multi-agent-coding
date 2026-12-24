@@ -1,0 +1,3 @@
+# Racine des imports : "app" est un module du dépôt de démo.
+# Même résultat en CI, dans le terminal et dans le sandbox.
+src = ["."]

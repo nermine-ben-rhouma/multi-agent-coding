@@ -57,3 +57,9 @@ class DeploymentReport(BaseModel):
     url: str | None = None
     requires_approval: bool = False
     summary: str = ""
+  
+
+class VerifyRequest(BaseModel):
+    """Ce que l'orchestrateur envoie à l'agent Test."""
+    issue_number: int
+    branch: str  
