@@ -312,15 +312,36 @@ async def run_dev_agent(
     # Vérification indépendante : on ne croit pas l'agent sur parole
     final_tests = await run_tool(tools, "run_tests", {})
     passed = parse_passed(final_tests)
+    outside = [p for p in dict.fromkeys(written) if not p.startswith("demo_repo/")]
 
-    status_text = await run_tool(tools, "git_status", {})
-    committed = (
-        f"branche : {branch}" in status_text
-        and "(aucun changement)" in status_text
-    )
+    async def is_committed() -> tuple[bool, str]:
+        status = await run_tool(tools, "git_status", {})
+        clean = f"branche : {branch}" in status and "(aucun changement)" in status
+        return clean, status
+
+    committed, status_text = await is_committed()
+    commit_note = ""
+    if (
+        not committed
+        and not exhausted
+        and not outside
+        and parse_exit_code(final_tests) == 0
+        and passed >= baseline_passed
+        and f"branche : {branch}" in status_text
+    ):
+        # Le modèle a oublié de commiter : le code le fait, après les contrôles
+        commit_note = await run_tool(
+            tools,
+            "git_commit",
+            {"message": f"feat: issue #{task.issue_number} (agent Dev)"},
+        )
+        committed, status_text = await is_committed()
 
     if exhausted:
         reason = f"Limite de {max_steps} étapes atteinte."
+
+    elif outside:
+        reason = f"Écriture hors de demo_repo/ : {outside[:3]}."
 
     elif parse_exit_code(final_tests) != 0:
         reason = "Des tests échouent encore."
@@ -329,7 +350,7 @@ async def run_dev_agent(
         reason = f"Le nombre de tests a diminué ({baseline_passed} -> {passed})."
 
     elif not committed:
-        reason = "Le travail n'est pas commité sur la branche attendue."
+        reason = f"Le travail n'est pas commité sur la branche attendue. {commit_note[:200]}"
 
     else:
         summary = final_text.strip()[:500] or "Tâche réalisée."
