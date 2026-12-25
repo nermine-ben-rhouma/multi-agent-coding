@@ -1,4 +1,5 @@
 import os
+import time
 
 from dotenv import load_dotenv
 from langgraph.checkpoint.postgres import PostgresSaver
@@ -31,7 +32,7 @@ with PostgresSaver.from_conn_string(get_db_uri()) as checkpointer:
     graph = build_task_graph(checkpointer)
 
     for issue in SAMPLES:
-        config = {"configurable": {"thread_id": f"loop-{issue['number']}"}}
+        config = {"configurable": {"thread_id": f"loop-{issue['number']}-{int(time.time())}"}}       
         result = graph.invoke({"issue": issue, "repo": REPO}, config)
         print(f"--- issue {issue['number']} : {issue['title']} ---")
         print("résultat :", result["outcome"])
