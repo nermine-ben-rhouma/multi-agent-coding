@@ -156,3 +156,7 @@ def publish_result(
         f"Vérification indépendante : {_plain(report.summary)}",
     )
     return pr_url
+
+
+# Nettoyage public des textes venus des agents (utilisé par pipeline.py)
+plain = _plain
