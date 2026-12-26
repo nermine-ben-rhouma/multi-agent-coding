@@ -219,8 +219,10 @@ async def run_dev_agent(
             f"Les tests initiaux ne passent pas : {baseline[:200]!r}",
         )
 
-    llm = get_llm().bind_tools(list(tools.values()))
-
+    llm = get_llm(
+        session_id=f"issue-{task.issue_number}", trace_name="dev-agent"
+    ).bind_tools(list(tools.values()))
+    
     messages = [
         SystemMessage(content=SYSTEM_PROMPT),
         HumanMessage(content=build_prompt(task, branch, continuing)),

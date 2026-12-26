@@ -47,7 +47,8 @@ def plan_node(state: TaskState) -> dict:
         f"<objective>{task.objective}</objective>\n"
         f"<criteria>{criteria}</criteria>"
     )
-    reply = get_llm().invoke(prompt)
+    llm = get_llm(session_id=f"issue-{state['issue']['number']}", trace_name="plan")
+    reply = llm.invoke(prompt)
     return {"plan": reply.content, "attempt": 0}
 
 
