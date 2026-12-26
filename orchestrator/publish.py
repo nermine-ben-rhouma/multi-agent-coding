@@ -48,9 +48,16 @@ def _headers(token: str) -> dict[str, str]:
 
 def _github_message(response: httpx.Response) -> str:
     try:
-        return str(response.json().get("message", ""))[:200]
+        data = response.json()
     except ValueError:
         return ""
+    parts = [str(data.get("message", ""))]
+    parts += [
+        str(item.get("message", ""))
+        for item in data.get("errors", [])
+        if isinstance(item, dict)
+    ]
+    return " ".join(part for part in parts if part)[:300]
 
 
 def push_branch(branch: str) -> None:
