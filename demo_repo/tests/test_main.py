@@ -32,3 +32,15 @@ def test_get_task():
 
 def test_get_missing_task():
     assert client.get("/tasks/99").status_code == 404
+
+
+def test_mark_task_done():
+    client.post("/tasks", json={"title": "B"})
+    r = client.patch("/tasks/1/done")
+    assert r.status_code == 200
+    assert r.json()["done"] is True
+
+
+def test_mark_missing_task_done():
+    r = client.patch("/tasks/99/done")
+    assert r.status_code == 404
