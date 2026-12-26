@@ -38,6 +38,15 @@ def get_task(task_id: int):
     return tasks[task_id]
 
 
+@app.patch("/tasks/{task_id}/done")
+def mark_task_done(task_id: int):
+    if task_id not in tasks:
+        raise HTTPException(status_code=404, detail="Task not found")
+    task = tasks[task_id]
+    task.done = True
+    return task
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
