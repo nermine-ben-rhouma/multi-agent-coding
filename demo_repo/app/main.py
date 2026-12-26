@@ -36,3 +36,8 @@ def get_task(task_id: int):
     if task_id not in tasks:
         raise HTTPException(status_code=404, detail="Task not found")
     return tasks[task_id]
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
